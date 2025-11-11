@@ -1,4 +1,3 @@
-```markdown
 # DDD + CQRS Demo (Java 21, Spring Boot 3.5.7)
 
 This project is a demonstration of Domain-Driven Design (DDD) and the CQRS pattern implemented with Java 21 and Spring Boot 3.5.7.
