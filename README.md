@@ -1,3 +1,242 @@
+```markdown
+# DDD + CQRS Demo (Java 21, Spring Boot 3.5.7)
+
+This project is a demonstration of Domain-Driven Design (DDD) and the CQRS pattern implemented with Java 21 and Spring Boot 3.5.7.
+
+Package base: `it.alf.ddd`
+
+What this demo shows
+- A simple CQRS gateway (CommandBus and QueryBus) that dispatches commands/queries to Spring beans acting as handlers.
+- A small domain aggregate (`Order`) that records domain events (`OrderCreatedEvent`).
+- A repository port (`OrderRepository`) and a JPA adapter `JpaOrderRepository` using Spring Data JPA and an H2 in-memory database for local development.
+- REST controllers that send commands/queries through the buses.
+- Unit and integration tests demonstrating basic coverage of the main components.
+
+Main features
+- Layered structure: `domain`, `application`, `infrastructure`, `interfaces` (API REST)
+- Command and Query separation via a minimal in-memory bus implementation
+- Aggregate root example: `Order`
+- Domain event example: `OrderCreatedEvent`
+
+Project structure (high level)
+
+```
+it.alf.ddd
+├── application
+│   ├── command
+│   │   ├── CreateOrderCommand.java
+│   │   ├── CreateOrderHandler.java
+│   │   └── ...
+│   ├── query
+│   │   ├── GetOrderQuery.java
+│   │   ├── GetOrderHandler.java
+│   │   └── ...
+│   └── cqrs
+│       ├── CommandBus.java
+│       ├── QueryBus.java
+│       ├── CommandHandler.java
+│       └── QueryHandler.java
+├── domain
+│   ├── model
+│   │   ├── Order.java
+│   │   ├── OrderId.java
+│   │   └── ...
+│   ├── event
+│   │   └── OrderCreatedEvent.java
+│   ├── repository
+│   │   └── OrderRepository.java
+│   └── service
+│       └── DomainService.java (placeholder)
+├── infrastructure
+│   ├── persistence
+│   │   └── OrderEntity.java
+│   ├── repository
+│   │   ├── SpringDataOrderRepository.java
+│   │   └── JpaOrderRepository.java
+│   └── config
+│       └── (configuration classes)
+└── interfaces
+    ├── rest
+    │   ├── OrderCommandController.java
+    │   ├── OrderQueryController.java
+    │   └── CreateOrderRequest.java
+    ├── dto
+    │   └── OrderDto.java
+    └── mapper
+        └── OrderMapper.java
+```
+
+Components and implementation notes
+
+- CommandBus and QueryBus (package `application.cqrs`)
+  - These are simple in-memory buses that accept a list of handler beans at startup and map each handler by its command/query type to perform dispatch.
+  - Dispatch is performed by looking up the handler registered for `command.getClass()` / `query.getClass()` and invoking `handle(...)`.
+  - Note: the current implementation dispatches based on concrete class and does not resolve subtypes or handle complex polymorphism.
+
+- Handlers
+  - Handlers implement generic interfaces:
+    - `CommandHandler<C,R>` with `R handle(C command)` and `Class<?> commandType()`;
+    - `QueryHandler<Q,R>` with `R handle(Q query)` and `Class<?> queryType()`.
+
+- Controllers
+  - `OrderCommandController` sends `CreateOrderCommand` to the `CommandBus` and returns `201 Created` with a `Location` header.
+  - `OrderQueryController` sends `GetOrderQuery` to the `QueryBus` and returns `200 OK` with `OrderDto` or `404 Not Found`.
+
+CQRS flows — examples
+
+Create order flow
+
+1. Client -> POST /api/orders with JSON body {"customerName":"Alice","total":100.0}
+2. `OrderCommandController` builds a `CreateOrderCommand` and calls `commandBus.send(cmd)`.
+3. `CommandBus` finds `CreateOrderHandler` and invokes `handle(cmd)`.
+4. `CreateOrderHandler` creates the `Order` aggregate and calls `orderRepository.save(order)`.
+5. `JpaOrderRepository` converts the aggregate to `OrderEntity` and saves it using `SpringDataOrderRepository` (JPA).
+6. Controller returns `201 Created` with `Location: /api/orders/{id}`.
+
+Get order flow
+
+1. Client -> GET /api/orders/{id}
+2. `OrderQueryController` builds `GetOrderQuery` and calls `queryBus.send(q)`.
+3. `QueryBus` finds `GetOrderHandler` and invokes `handle(q)`.
+4. `GetOrderHandler` uses `OrderRepository.findById(orderId)` and maps the aggregate to an `OrderDto` using `OrderMapper`.
+5. Controller returns `200 OK` with `OrderDto` or `404 Not Found`.
+
+Domain events
+- The aggregate `Order` records domain events (for example `OrderCreatedEvent`) and exposes them via `pullDomainEvents()` so an application-layer publisher could publish them to an external event bus.
+
+Testing
+
+- Unit tests:
+  - Handlers and mappers can be unit-tested with Mockito (examples included, e.g. `CreateOrderHandlerTest`).
+- Integration tests:
+  - `OrderIntegrationTest` uses `@SpringBootTest(webEnvironment = RANDOM_PORT)` and `TestRestTemplate` to exercise REST endpoints with H2 in-memory.
+
+Important files
+- `pom.xml` — Maven build and dependencies (Spring Boot BOM used)
+- `src/main/resources/application.yml` — datasource, JPA and logging configuration (defaults to H2 for local development)
+- `src/main/java/it/alf/ddd/DddCqrsDemoApplication.java` — Spring Boot entry point
+
+API examples (curl / PowerShell)
+
+Create an order:
+
+```pwsh
+curl -X POST http://localhost:8080/api/orders -H "Content-Type: application/json" -d '{"customerName":"Alice","total":100.0}' -i
+```
+
+Get an order:
+
+```pwsh
+curl http://localhost:8080/api/orders/<id> -i
+```
+
+How to build and run
+
+1. Build and run tests:
+
+```pwsh
+mvn clean test
+```
+
+2. Run the application (development):
+
+```pwsh
+mvn spring-boot:run
+```
+
+Extensions and suggestions
+
+- Improve handler resolution to support command/query hierarchies or string-based keys.
+- Implement an asynchronous CommandBus/QueryBus (CompletableFuture) to better separate write and read models.
+- Publish domain events via `ApplicationEventPublisher` or an external bus (Kafka, RabbitMQ) after saving aggregates.
+
+---
+
+## Cloud-native / 12-factor guidance
+
+The project is prepared with cloud-native usage in mind and follows several 12-factor principles. The sections below describe the current configuration and recommended practices.
+
+1) Configuration (Factor III: Config)
+- Runtime-configurable values are exposed via environment variables. Common variables supported include:
+  - `SPRING_DATASOURCE_URL` — JDBC URL (fallback: H2 in-memory for local dev)
+  - `SPRING_DATASOURCE_USERNAME` — DB username (fallback: `sa`)
+  - `SPRING_DATASOURCE_PASSWORD` — DB password (fallback: empty)
+  - `SPRING_DATASOURCE_DRIVER` — JDBC driver (fallback: `org.h2.Driver`)
+  - `PORT` — HTTP port to bind the server (fallback: `8080`)
+
+2) Backing services (Factor IV)
+- Local development uses H2 in-memory. For production, connect an external backing service (Postgres, MySQL) via environment variables.
+
+3) Port binding (Factor V)
+- The app binds to the port defined in `PORT` and runs as a single stateless process suitable for containerization or PaaS deployment.
+
+4) Logs (Factor VI)
+- Application logs are written to stdout/stderr (Spring Boot defaults), which allows log collectors / aggregators to capture the output.
+
+5) Processes (Factor II)
+- The application is designed as a stateless process: persistent state is stored in backing services, not local files.
+
+6) Containerization and Procfile
+- A `Dockerfile` (multi-stage) is available in the repository to build a production image. The container respects the `PORT` variable for port binding.
+- A `Procfile` is also present for platforms that use it (Heroku/Cloud Foundry style):
+
+```
+web: java -Dserver.port=$PORT -jar target/ddd-cqrs-demo-0.0.1-SNAPSHOT.jar
+```
+
+Quick examples
+
+Build and run locally:
+
+```pwsh
+mvn clean package
+mvn spring-boot:run
+```
+
+Build and run with Docker:
+
+```pwsh
+docker build -t ddd-cqrs-demo:latest .
+docker run -e PORT=8080 -p 8080:8080 ddd-cqrs-demo:latest
+```
+
+Security and production recommendations
+
+- Use a secret manager (Azure Key Vault, AWS Secrets Manager, HashiCorp Vault) or platform-native secrets instead of environment variables for sensitive data where supported.
+- Add `spring-boot-starter-actuator` (present) and configure health/readiness endpoints for Kubernetes probes.
+- Consider structured JSON logging for production to facilitate ingestion into log pipelines.
+
+---
+
+## Tests and coverage
+
+Run tests with Maven:
+
+```pwsh
+mvn clean test
+```
+
+Tests included in this project (high level):
+- `it.alf.ddd.application.command.CreateOrderHandlerTest` — unit test for the create-order handler
+- `it.alf.ddd.application.cqrs.CommandBusTest` — unit tests for command dispatch
+- `it.alf.ddd.application.cqrs.QueryBusTest` — unit tests for query dispatch
+- `it.alf.ddd.application.query.GetOrderHandlerTest` — unit test for the get-order handler
+- `it.alf.ddd.interfaces.mapper.OrderMapperTest` — unit test for DTO mapping
+- `it.alf.ddd.domain.OrderTest` — unit tests for the domain aggregate
+- `it.alf.ddd.OrderIntegrationTest` — integration test running the Spring context and exercising endpoints with H2
+
+These tests cover the main CQRS demo flows: dispatch, handler logic, mapping and an integration path with in-memory persistence.
+
+---
+
+If you want, I can also:
+- convert all remaining inline Italian comments in source files to English (I scanned and found README as the primary Italian content; I can re-scan and update any remaining occurrences),
+- add an `application-production.yml` example,
+- add a GitHub Actions workflow for CI (run tests and optionally build/publish Docker image).
+
+```
+Markdown formatted README
+```
 # DDD + CQRS Demo (Java 21, Spring Boot 3.5.7)
 
 Questo progetto è una demo che mostra l'applicazione di Domain-Driven Design (DDD) e del pattern CQRS usando Java 21 e Spring Boot 3.5.7.
