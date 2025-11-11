@@ -1,0 +1,24 @@
+sequenceDiagram
+    participant C as Client
+    participant REST as OrderCommandController
+    participant CB as CommandBus
+    participant CH as CreateOrderHandler
+    participant R as OrderRepository
+    participant JPA as JpaOrderRepository
+    participant SD as SpringDataOrderRepository
+    participant DB as H2
+
+    C->>REST: POST /api/orders {customerName,total}
+    REST->>CB: send(CreateOrderCommand)
+    CB->>CH: handle(CreateOrderCommand)
+    CH->>R: save(Order)
+    R->>JPA: toEntity & save
+    JPA->>SD: save(entity)
+    SD->>DB: INSERT orders
+    DB-->>SD: OK
+    SD-->>JPA: persisted entity
+    JPA-->>R: domain aggregate
+    R-->>CH: saved order
+    CH-->>CB: return OrderId
+    CB-->>REST: return OrderId
+    REST-->>C: 201 Created (Location: /api/orders/{id})

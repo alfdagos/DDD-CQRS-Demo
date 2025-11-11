@@ -1,0 +1,45 @@
+spring:
+  datasource:
+    # Prefer environment-provided datasource URL in production (12-factor: config in env)
+    # Common env names supported by Spring Boot: SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
+    # Fallback to in-memory H2 for local development
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:ddd;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE}
+    driverClassName: ${SPRING_DATASOURCE_DRIVER:org.h2.Driver}
+  username: ${SPRING_DATASOURCE_USERNAME:sa}
+  # Empty default password for dev; in production provide via SPRING_DATASOURCE_PASSWORD
+  password: ${SPRING_DATASOURCE_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+
+# Server
+server:
+  # Bind to port from environment (e.g. $PORT in CF/Heroku/Cloud) to satisfy 12-factor port binding
+  port: ${PORT:8080}
+
+# Management / Actuator (health/readiness/metrics)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,loggers
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+

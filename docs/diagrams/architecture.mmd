@@ -1,0 +1,12 @@
+flowchart LR
+    Client[Client] --> REST[REST Controller]
+    REST -->|POST| CommandBus[CommandBus]
+    REST -->|GET| QueryBus[QueryBus]
+
+    CommandBus --> CreateOrderHandler[CreateOrderHandler]
+    QueryBus --> GetOrderHandler[GetOrderHandler]
+
+    CreateOrderHandler --> OrderRepository[Order Repository]
+    GetOrderHandler --> OrderRepository
+
+    OrderRepository --> H2[(H2 Database)]
